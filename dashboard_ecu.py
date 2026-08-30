@@ -1,14 +1,30 @@
 import can
+import cantools
 
-bus = can.interface.Bus(channel='vcan0', interface='socketcan')
+from config import CHANNEL, INTERFACE, DBC_PATH, VEHICLE_STATUS_TIMEOUT_S
 
-while True:
-    msg = bus.recv()
+db = cantools.database.load_file(DBC_PATH)
+message = db.get_message_by_name('VEHICLE_STATUS')
 
-    if msg.arbitration_id == 0x100:
-        speed = msg.data[0]
-        rpm = msg.data[1] | (msg.data[2] << 8)
+bus = can.interface.Bus(channel=CHANNEL, interface=INTERFACE)
+
+try:
+    while True:
+        msg = bus.recv(timeout=VEHICLE_STATUS_TIMEOUT_S)
+
+        if msg is None:
+            print("[DASHBOARD] Waiting for VEHICLE_STATUS...")
+            continue
+
+        if msg.arbitration_id != message.frame_id:
+            continue
+
+        decoded = message.decode(msg.data)
 
         print("----- DASHBOARD -----")
-        print(f"Speed: {speed} km/h")
-        print(f"RPM: {rpm} rpm")
+        print(f"Speed: {decoded['Speed']} km/h")
+        print(f"RPM: {decoded['EngineRPM']} rpm")
+except KeyboardInterrupt:
+    print("\nDashboard ECU stopped.")
+finally:
+    bus.shutdown()

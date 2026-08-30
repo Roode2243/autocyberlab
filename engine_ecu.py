@@ -1,29 +1,35 @@
 import can
 import time
 
-bus = can.interface.Bus(channel='vcan0', interface='socketcan')
+from config import CHANNEL, INTERFACE, VEHICLE_STATUS_ID, VEHICLE_STATUS_PERIOD_S
+
+bus = can.interface.Bus(channel=CHANNEL, interface=INTERFACE)
 
 speed = 0
 
-while True:
-    rpm = 3000 + (speed * 10)
+try:
+    while True:
+        rpm = 3000 + (speed * 10)
 
-    msg = can.Message(
-        arbitration_id=0x100,
-        data=[
-            speed,
-            rpm & 0xFF,          # Low byte
-            (rpm >> 8) & 0xFF,   # High byte
-            0,0,0,0,0
-        ],
-        is_extended_id=False
-    )
+        msg = can.Message(
+            arbitration_id=VEHICLE_STATUS_ID,
+            data=[
+                speed,
+                rpm & 0xFF,          # Low byte
+                (rpm >> 8) & 0xFF,   # High byte
+                0, 0, 0, 0, 0
+            ],
+            is_extended_id=False
+        )
 
-    bus.send(msg)
+        bus.send(msg)
 
-    print(f"Speed: {speed} km/h")
-    print(f"RPM: {rpm}")
+        print(f"Speed: {speed} km/h  |  RPM: {rpm}")
 
-    speed = (speed + 5) % 256
+        speed = (speed + 5) % 256
 
-    time.sleep(1)
+        time.sleep(VEHICLE_STATUS_PERIOD_S)
+except KeyboardInterrupt:
+    print("\nEngine ECU stopped.")
+finally:
+    bus.shutdown()

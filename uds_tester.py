@@ -1,12 +1,11 @@
 import can
 
-bus = can.interface.Bus(
-    channel='vcan0',
-    interface='socketcan'
-)
+from config import CHANNEL, INTERFACE, UDS_REQUEST_ID, UDS_RESPONSE_ID
+
+bus = can.interface.Bus(channel=CHANNEL, interface=INTERFACE)
 
 request = can.Message(
-    arbitration_id=0x700,
+    arbitration_id=UDS_REQUEST_ID,
     data=[
         0x22,
         0xF1,
@@ -17,15 +16,27 @@ request = can.Message(
 
 bus.send(request)
 
-print("VIN request sent")
+print("VIN request sent (ReadDID 0xF190)")
 
-while True:
+try:
+    while True:
 
-    msg = bus.recv()
+        msg = bus.recv(timeout=3.0)
 
-    if msg.arbitration_id == 0x708:
+        if msg is None:
+            print("No response — timed out.")
+            break
 
-        print("Response received:")
-        print(msg)
-        bus.shutdown()
-        break
+        if msg.arbitration_id == UDS_RESPONSE_ID:
+
+            if msg.data[0] == 0x7F:
+                sid = msg.data[1]
+                nrc = msg.data[2]
+                print(f"Negative response: SID={hex(sid)} NRC={hex(nrc)}")
+            else:
+                print("Positive response received:")
+                print(msg)
+
+            break
+finally:
+    bus.shutdown()

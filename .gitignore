@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+logs/*.csv
+logs/*.json
+progress.md
+improvements.md
