@@ -13,8 +13,27 @@ Frame Layout (8 bytes for ID 0x100 VEHICLE_STATUS):
 Data Authenticated:
     ArbID (2 bytes, big-endian) || Freshness (1 byte) || Payload (Bytes 0-2)
 
+Architectural Design Notes & Trade-offs:
+    1. Freshness Counter Width (8-bit vs. AUTOSAR FVM):
+       In this lab implementation, an 8-bit monotonic counter is transmitted directly
+       in Byte 3. At a 100ms message cycle, an 8-bit counter wraps every 25.6 seconds.
+       The modular forward-progress check ((freshness - last) & 0xFF in 1..127) prevents
+       immediate replay, but a frame recorded in a prior epoch could theoretically be
+       replayed during the matching window in a subsequent epoch if network conditions align.
+       Production AUTOSAR SecOC deployments address this using Freshness Value Management (FVM)
+       with 64-bit freshness values (combining a Master Trip/Reset Counter, Reset Counter,
+       Message Counter, and periodic Freshness Synchronization Messages) where only the least
+       significant bits (LSBs) are transmitted on the bus.
+
+    2. State Volatility & ECU Reboots:
+       `last_freshness` is tracked in volatile memory (initialized to None upon ECU boot).
+       The first received message is accepted to establish the initial synchronization baseline.
+       In automotive ECUs, persistence across power cycles and synchronization handshakes
+       (e.g., SecOC Sync Messages / Non-Volatile Memory) mitigate post-reset replay windows.
+
 References:
-    AUTOSAR Specification of Secure Onboard Communication (SecOC) R22-11.
+    - AUTOSAR Specification of Secure Onboard Communication (SecOC) R22-11.
+    - NIST SP 800-38F / RFC 2104 (HMAC).
 """
 
 import hashlib

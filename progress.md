@@ -36,3 +36,13 @@
 - [x] 22. Multi-bus + gateway topology in `gateway_ecu.py` and `setup_vcan.sh`
 - [x] 23. Live terminal dashboard using `rich` library in `terminal_dashboard.py`
 
+## Tier 5 — Hardening & Code Review Enhancements ✅
+
+- [x] 24. Fix missing `else:` audit logging on Powertrain gateway firewall branch in `gateway_ecu.py`
+- [x] 25. Implement token-bucket rate limiter (10 req/s, burst 5) on cross-domain UDS requests in `gateway_ecu.py`
+- [x] 26. Add architectural documentation on 8-bit freshness counter wrapping vs AUTOSAR FVM in `secoc.py` and `README.md`
+- [x] 27. Document single-host virtual CAN OS scheduling jitter vs physical quartz crystal oscillator drift in `skew_detector.py` and `README.md`
+- [x] 28. Clarify ID 0x000 starvation containment scope across domain boundaries vs local physical segment in `gateway_ecu.py` and `tara.md`
+- [x] 29. Add automated unit and integration tests for gateway firewall symmetry and UDS rate limiting in `test_e2e.py`
+
+

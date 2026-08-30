@@ -130,4 +130,32 @@ python terminal_dashboard.py
 3. **Plausibility & Safety Filter:** Signal range checks, rate-of-change limits, and watchdog timeout.
 4. **Intrusion Detection:** Cho & Shin physical clock-skew fingerprinting + frequency burst detection.
 5. **Diagnostic Authorization:** UDS SecurityAccess (SID 0x27) seed-key challenge-response.
-6. **Network Domain Isolation:** Central Gateway ECU firewall with cross-bus whitelist routing.
+6. **Network Domain Isolation:** Central Gateway ECU firewall with cross-bus whitelist routing & UDS token-bucket rate limiting.
+
+---
+
+## 6. Known Architectural Limitations & Engineering Trade-offs
+
+This simulation focuses on demonstrating core automotive security mechanisms within a virtual SocketCAN environment. The following architectural simplifications and trade-offs are explicitly noted:
+
+### A. Freshness Counter Width & Anti-Replay Scope
+- **Current Design:** An 8-bit monotonic counter is transmitted in Byte 3 of `VEHICLE_STATUS`. At a 100 ms message cycle, this counter wraps every $\approx 25.6$ seconds ($256 \times 0.1\text{ s}$).
+- **Security Impact:** The modular delta check $(\Delta = (F_{rx} - F_{last}) \pmod{256} \in [1, 127])$ enforces forward progress and blocks immediate replayed frames. However, an adversary capturing traffic could theoretically replay a captured frame during a matching forward window in subsequent wraparound cycles.
+- **Production Standard:** Real-world AUTOSAR SecOC uses **Freshness Value Management (FVM)** with 24-bit to 64-bit freshness values (e.g. Master Trip Counter + Reset Counter + Message Counter, coupled with periodic Freshness Sync frames). In FVM, only the lowest truncated bits (LSBs) are placed on the bus while full state is tracked internally across both ECUs.
+
+### B. Volatile In-Memory Freshness State
+- **Current Design:** `last_freshness` is maintained in ECU volatile memory and initializes to `None` upon process startup, accepting the first incoming valid frame to establish the baseline.
+- **Security Impact:** An adversary replaying an arbitrary captured frame immediately after an ECU reboot can have it accepted as the initial message.
+- **Production Standard:** Automotive ECUs persist synchronization state across drive cycles using Non-Volatile Memory (NVM) or require secure cryptographic synchronization handshakes before accepting unauthenticated operational frames.
+
+### C. Single-Host Simulation vs. Physical Crystal Oscillator Skew
+- **Current Design:** All simulated ECUs run as separate Linux processes on a single host machine, transmitting over virtual CAN sockets (`vcan0`/`vcan1`) and sharing the host monotonic clock.
+- **Measurement Context:** In physical vehicles, clock-skew IDS (Cho & Shin 2016) fingerprints independent quartz crystal oscillators ($\pm 10$ to $\pm 100\text{ ppm}$ hardware drift). In this lab environment, measured timing variance primarily reflects Python runtime execution, OS task scheduling, and kernel socket queues rather than physical hardware oscillator drift. The mathematical regression and sliding window algorithms remain identical to production IDS engines.
+
+### D. Gateway Domain Containment vs. Physical Arbitration Starvation
+- **Current Design:** The Central Gateway firewall inspects and drops dominant ID `0x000` priority-starvation frames at the inter-domain boundary (`vcan0` $\leftrightarrow$ `vcan1`).
+- **Containment Boundary:** The gateway successfully isolates the adjacent domain from the attack. However, because classic CAN arbitration occurs at the physical transceiver layer, the gateway cannot prevent arbitration starvation from degrading bus traffic on the originating physical segment where the flood was launched. Mitigation at the physical segment requires bus guardians or transceiver-level rate limiting.
+
+### E. Diagnostic Rate Limiting
+- **Current Design:** The Central Gateway enforces a token-bucket rate limiter ($10\text{ requests/sec}$, burst capacity $5$) on diagnostic frames traversing from the external OBD-II/Body domain into the safety-critical Powertrain bus. Diagnostic bursts exceeding capacity are dropped and recorded in the firewall audit counter.
+

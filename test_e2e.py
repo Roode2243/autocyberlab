@@ -135,79 +135,129 @@ class TestAutoCyberLabE2E(unittest.TestCase):
     def test_07_uds_full_vin_and_services(self):
         """Verify UDS server handles full 17-char VIN (0xF190), session control, and NRCs."""
         mock_bus = MockBus()
-        server = UdsEcuServer(mock_bus)
+        try:
+            server = UdsEcuServer(mock_bus)
 
-        # 1. Read full 17-char VIN (DID 0xF190)
-        vin_rsp = server.process_request(bytes([0x22, 0xF1, 0x90]))
-        self.assertEqual(vin_rsp[0], 0x62)
-        self.assertEqual(vin_rsp[1:3], bytes([0xF1, 0x90]))
-        vin_text = vin_rsp[3:].decode('ascii')
-        self.assertEqual(len(vin_text), 17)
-        self.assertEqual(vin_text, UDS_VIN)
+            # 1. Read full 17-char VIN (DID 0xF190)
+            vin_rsp = server.process_request(bytes([0x22, 0xF1, 0x90]))
+            self.assertEqual(vin_rsp[0], 0x62)
+            self.assertEqual(vin_rsp[1:3], bytes([0xF1, 0x90]))
+            vin_text = vin_rsp[3:].decode('ascii')
+            self.assertEqual(len(vin_text), 17)
+            self.assertEqual(vin_text, UDS_VIN)
 
-        # 2. Unknown SID returns NRC 0x11
-        unsupported_rsp = server.process_request(bytes([0x45, 0x01]))
-        self.assertEqual(unsupported_rsp, bytes([0x7F, 0x45, NRC_SERVICE_NOT_SUPPORTED]))
+            # 2. Unknown SID returns NRC 0x11
+            unsupported_rsp = server.process_request(bytes([0x45, 0x01]))
+            self.assertEqual(unsupported_rsp, bytes([0x7F, 0x45, NRC_SERVICE_NOT_SUPPORTED]))
 
-        # 3. Unknown DID returns NRC 0x31
-        bad_did_rsp = server.process_request(bytes([0x22, 0xAA, 0xBB]))
-        self.assertEqual(bad_did_rsp, bytes([0x7F, 0x22, NRC_REQUEST_OUT_OF_RANGE]))
+            # 3. Unknown DID returns NRC 0x31
+            bad_did_rsp = server.process_request(bytes([0x22, 0xAA, 0xBB]))
+            self.assertEqual(bad_did_rsp, bytes([0x7F, 0x22, NRC_REQUEST_OUT_OF_RANGE]))
+        finally:
+            mock_bus.shutdown()
 
     def test_08_uds_security_access_seed_key_flow(self):
         """Verify UDS SecurityAccess challenge-response and permission checks."""
         mock_bus = MockBus()
-        server = UdsEcuServer(mock_bus)
+        try:
+            server = UdsEcuServer(mock_bus)
 
-        # Step 1: Request Seed (0x27 0x01)
-        seed_rsp = server.process_request(bytes([0x27, 0x01]))
-        self.assertEqual(seed_rsp[0], 0x67)
-        self.assertEqual(seed_rsp[1], 0x01)
-        seed = (seed_rsp[2] << 8) | seed_rsp[3]
-        self.assertNotEqual(seed, 0)
+            # Step 1: Request Seed (0x27 0x01)
+            seed_rsp = server.process_request(bytes([0x27, 0x01]))
+            self.assertEqual(seed_rsp[0], 0x67)
+            self.assertEqual(seed_rsp[1], 0x01)
+            seed = (seed_rsp[2] << 8) | seed_rsp[3]
+            self.assertNotEqual(seed, 0)
 
-        # Step 2: Test Invalid Key -> NRC 0x35
-        bad_key_rsp = server.process_request(bytes([0x27, 0x02, 0x00, 0x00]))
-        self.assertEqual(bad_key_rsp, bytes([0x7F, 0x27, NRC_INVALID_KEY]))
-        self.assertFalse(server.security_unlocked)
+            # Step 2: Test Invalid Key -> NRC 0x35
+            bad_key_rsp = server.process_request(bytes([0x27, 0x02, 0x00, 0x00]))
+            self.assertEqual(bad_key_rsp, bytes([0x7F, 0x27, NRC_INVALID_KEY]))
+            self.assertFalse(server.security_unlocked)
 
-        # Step 3: Request fresh seed & send valid key
-        seed_rsp2 = server.process_request(bytes([0x27, 0x01]))
-        seed2 = (seed_rsp2[2] << 8) | seed_rsp2[3]
-        key = calculate_key(seed2, UDS_SEED_MASK)
-        good_key_rsp = server.process_request(bytes([0x27, 0x02, (key >> 8) & 0xFF, key & 0xFF]))
-        self.assertEqual(good_key_rsp, bytes([0x67, 0x02]))
-        self.assertTrue(server.security_unlocked)
+            # Step 3: Request fresh seed & send valid key
+            seed_rsp2 = server.process_request(bytes([0x27, 0x01]))
+            seed2 = (seed_rsp2[2] << 8) | seed_rsp2[3]
+            key = calculate_key(seed2, UDS_SEED_MASK)
+            good_key_rsp = server.process_request(bytes([0x27, 0x02, (key >> 8) & 0xFF, key & 0xFF]))
+            self.assertEqual(good_key_rsp, bytes([0x67, 0x02]))
+            self.assertTrue(server.security_unlocked)
 
-        # Step 4: Write protected calibration data (0x2E 0x01 0x05)
-        write_rsp = server.process_request(bytes([0x2E, 0x01, 0x05, 0xDE, 0xAD, 0xBE, 0xEF]))
-        self.assertEqual(write_rsp, bytes([0x6E, 0x01, 0x05]))
-        self.assertEqual(server.calibration_data, bytearray([0xDE, 0xAD, 0xBE, 0xEF]))
+            # Step 4: Write protected calibration data (0x2E 0x01 0x05)
+            write_rsp = server.process_request(bytes([0x2E, 0x01, 0x05, 0xDE, 0xAD, 0xBE, 0xEF]))
+            self.assertEqual(write_rsp, bytes([0x6E, 0x01, 0x05]))
+            self.assertEqual(server.calibration_data, bytearray([0xDE, 0xAD, 0xBE, 0xEF]))
+        finally:
+            mock_bus.shutdown()
 
     # ── Tier 4 Tests ────────────────────────────────────────────────
     def test_09_gateway_firewall_filtering(self):
-        """Verify Central Gateway blocks ID 0x000 starvation and enforces routing whitelist."""
+        """Verify Central Gateway blocks ID 0x000 starvation and enforces bidirectional whitelist."""
         bus_body = MockBus('mock_body')
         bus_pt = MockBus('mock_pt')
         gw = GatewayECU(bus_body, bus_pt, enforce_secoc=True)
 
-        # 1. Starvation attack (ID 0x000) from body bus is dropped
-        starvation_msg = can.Message(arbitration_id=0x000, data=[0x00]*8, is_extended_id=False)
-        gw.route_frame(starvation_msg, "BODY")
-        self.assertEqual(len(bus_pt.sent_messages), 0)
-        self.assertEqual(gw.blocked_count, 1)
+        try:
+            # 1. Starvation attack (ID 0x000) from body bus is dropped
+            starvation_msg = can.Message(arbitration_id=0x000, data=[0x00]*8, is_extended_id=False)
+            gw.route_frame(starvation_msg, "BODY")
+            self.assertEqual(len(bus_pt.sent_messages), 0)
+            self.assertEqual(gw.blocked_count, 1)
 
-        # 2. Unauthorized arbitrary injection to powertrain is dropped
-        unauth_msg = can.Message(arbitration_id=0x321, data=[0x01, 0x02], is_extended_id=False)
-        gw.route_frame(unauth_msg, "BODY")
-        self.assertEqual(len(bus_pt.sent_messages), 0)
-        self.assertEqual(gw.blocked_count, 2)
+            # 2. Starvation attack (ID 0x000) from powertrain bus is dropped
+            gw.route_frame(starvation_msg, "POWERTRAIN")
+            self.assertEqual(len(bus_body.sent_messages), 0)
+            self.assertEqual(gw.blocked_count, 2)
 
-        # 3. Legitimate diagnostic request 0x700 is forwarded to Powertrain
-        diag_req = can.Message(arbitration_id=UDS_REQUEST_ID, data=[0x22, 0xF1, 0x90], is_extended_id=False)
-        gw.route_frame(diag_req, "BODY")
-        self.assertEqual(len(bus_pt.sent_messages), 1)
-        self.assertEqual(bus_pt.sent_messages[0].arbitration_id, UDS_REQUEST_ID)
-        self.assertEqual(gw.routed_count, 1)
+            # 3. Unauthorized arbitrary injection to powertrain (BODY -> POWERTRAIN) is dropped
+            unauth_body_msg = can.Message(arbitration_id=0x321, data=[0x01, 0x02], is_extended_id=False)
+            gw.route_frame(unauth_body_msg, "BODY")
+            self.assertEqual(len(bus_pt.sent_messages), 0)
+            self.assertEqual(gw.blocked_count, 3)
+
+            # 4. Unauthorized arbitrary injection to body (POWERTRAIN -> BODY) is dropped & logged
+            unauth_pt_msg = can.Message(arbitration_id=0x456, data=[0xAA, 0xBB], is_extended_id=False)
+            gw.route_frame(unauth_pt_msg, "POWERTRAIN")
+            self.assertEqual(len(bus_body.sent_messages), 0)
+            self.assertEqual(gw.blocked_count, 4)
+
+            # 5. Legitimate diagnostic request 0x700 is forwarded to Powertrain
+            diag_req = can.Message(arbitration_id=UDS_REQUEST_ID, data=[0x22, 0xF1, 0x90], is_extended_id=False)
+            gw.route_frame(diag_req, "BODY")
+            self.assertEqual(len(bus_pt.sent_messages), 1)
+            self.assertEqual(bus_pt.sent_messages[0].arbitration_id, UDS_REQUEST_ID)
+            self.assertEqual(gw.routed_count, 1)
+
+            # 6. Legitimate diagnostic response 0x708 is forwarded to Body
+            diag_rsp = can.Message(arbitration_id=UDS_RESPONSE_ID, data=[0x62, 0xF1, 0x90], is_extended_id=False)
+            gw.route_frame(diag_rsp, "POWERTRAIN")
+            self.assertEqual(len(bus_body.sent_messages), 1)
+            self.assertEqual(bus_body.sent_messages[0].arbitration_id, UDS_RESPONSE_ID)
+            self.assertEqual(gw.routed_count, 2)
+        finally:
+            bus_body.shutdown()
+            bus_pt.shutdown()
+
+    def test_10_gateway_uds_rate_limiting(self):
+        """Verify Gateway enforces token-bucket rate limiting on UDS requests."""
+        bus_body = MockBus('mock_body_rl')
+        bus_pt = MockBus('mock_pt_rl')
+        # Rate limit: 1.0 req/s, burst capacity: 3 requests
+        gw = GatewayECU(bus_body, bus_pt, uds_rate_limit_hz=1.0, uds_burst_capacity=3.0)
+
+        try:
+            diag_req = can.Message(arbitration_id=UDS_REQUEST_ID, data=[0x22, 0xF1, 0x90], is_extended_id=False)
+
+            # Send 5 rapid requests
+            for _ in range(5):
+                gw.route_frame(diag_req, "BODY")
+
+            # First 3 allowed by burst capacity, remaining 2 blocked by rate limiter
+            self.assertEqual(len(bus_pt.sent_messages), 3)
+            self.assertEqual(gw.routed_count, 3)
+            self.assertEqual(gw.blocked_count, 2)
+        finally:
+            bus_body.shutdown()
+            bus_pt.shutdown()
 
 
 if __name__ == '__main__':

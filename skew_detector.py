@@ -1,10 +1,23 @@
 """
 Real-time CAN Intrusion Detection System (IDS).
 
+Implements the physical fingerprinting methodology of Cho & Shin (IEEE S&P 2016),
+utilizing Recursive Least Squares / Offset Regression on accumulated message arrival times.
+
 Detection layers:
-    1. Clock-skew anomaly  — compares live skew against the baseline fingerprint.
-    2. Frequency anomaly   — flags IDs arriving faster than expected.
-    3. Signal plausibility — (delegated to dashboard_ecu.py)
+    1. Clock-skew anomaly  — Compares live estimated clock skew against the baseline fingerprint.
+    2. Frequency anomaly   — Flags IDs arriving faster than expected (burst / flood detection).
+    3. Residual Jitter     — Flags abnormal RMS timing variance around the fitted regression line.
+    4. Signal plausibility — (Enforced on receiving ECUs, e.g. dashboard_ecu.py).
+
+Architectural Note on Simulation vs. Physical Hardware:
+    On physical automotive networks, each microcontroller ECU possesses an independent crystal
+    oscillator or ceramic resonator whose manufacturing tolerances and operating temperature cause
+    a unique, microsecond-level hardware clock drift (typically ±10 to ±100 ppm).
+    In this virtual SocketCAN environment, all ECUs execute as processes on a single Linux kernel,
+    sharing the host system monotonic clock. The timing variations captured in software reflect
+    Python runtime execution, OS task scheduling, and socket buffering. In offline or bench
+    experiments, synthetic skew injection is utilized to simulate distinct physical crystals.
 
 Usage:
     # First, build a baseline from clean traffic:
@@ -27,6 +40,8 @@ from config import CHANNEL, INTERFACE
 
 
 # ── Detection thresholds ────────────────────────────────────────────
+# Note: In production IDS deployments, thresholds are calibrated via receiver operating
+# characteristic (ROC) curves to balance False Positive Rate (FPR) and True Positive Rate (TPR).
 SKEW_THRESHOLD_PPM = 500.0          # |live_skew - baseline_skew| > this → alert
 FREQ_THRESHOLD_MULT = 2.0           # messages arriving > 2× expected rate → alert
 JITTER_THRESHOLD_MULT = 5.0         # jitter > 5× baseline jitter → alert

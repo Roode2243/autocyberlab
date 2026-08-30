@@ -117,7 +117,7 @@ Attack Feasibility evaluated according to ISO 21434 Annex G Attack Potential:
 | **CSR-05** | An in-vehicle IDS SHALL compute rolling clock-skew offsets (Cho & Shin formulation) and frequency rates, raising alerts upon threshold breach. | CG-03 |
 | **CSR-06** | UDS Server SHALL require successful `SecurityAccess` (SID 0x27) seed-key validation before allowing sensitive DIDs (0x0105 Calibration) or protected sessions. | CG-04 |
 | **CSR-07** | UDS Server SHALL respond with standard ISO 14229 Negative Response Codes (NRCs: `0x11`, `0x12`, `0x24`, `0x31`, `0x33`, `0x35`) on invalid requests. | CG-04 |
-| **CSR-08** | Central Gateway ECU SHALL enforce domain separation between `vcan0` and `vcan1`, blocking ID `0x000` and unauthenticated cross-domain telemetry. | CG-05 |
+| **CSR-08** | Central Gateway ECU SHALL enforce domain separation between `vcan0` and `vcan1`, blocking ID `0x000`, dropping unauthorized cross-domain telemetry in both directions, and applying token-bucket rate limiting to UDS diagnostic requests. | CG-05 |
 
 ---
 
@@ -132,4 +132,24 @@ Attack Feasibility evaluated according to ISO 21434 Annex G Attack Potential:
 | **CSR-05 (Clock-Skew & Freq IDS)**| [`skew_baseline.py`](skew_baseline.py), [`skew_detector.py`](skew_detector.py) | TS-01, TS-03 | `test_e2e.py` |
 | **CSR-06 (UDS SecurityAccess)** | [`uds_ecu.py`](uds_ecu.py), [`uds_tester.py`](uds_tester.py) | TS-05 (UDS Abuse) | `test_e2e.py`, [`uds_attacker.py`](uds_attacker.py) |
 | **CSR-07 (UDS NRC Compliance)** | [`uds_ecu.py`](uds_ecu.py) | TS-05 (UDS Abuse) | `test_e2e.py`, [`uds_attacker.py`](uds_attacker.py) |
-| **CSR-08 (Gateway Firewall)** | [`gateway_ecu.py`](gateway_ecu.py) | TS-04, TS-06 | `test_e2e.py`, [`stealth_attacker.py`](stealth_attacker.py) |
+| **CSR-08 (Gateway Firewall & Rate Limiting)** | [`gateway_ecu.py`](gateway_ecu.py) | TS-04, TS-06 | `test_e2e.py`, [`stealth_attacker.py`](stealth_attacker.py) |
+
+---
+
+## 9. Assumptions, Known Simplifications & Residual Risk
+
+Per ISO/SAE 21434 Clause 15.6 (Risk Treatment Decision), residual risks and lab simplifications are documented below:
+
+1. **Freshness Counter Wrapping Window (Residual Risk on TS-02):**
+   - *Simplification:* An 8-bit counter wraps every 25.6 seconds at 100 ms transmission intervals.
+   - *Residual Risk:* While immediate replay is fully prevented by modular window validation ($\Delta \in [1, 127]$), long-term capture-and-replay attacks across wraparound epochs remain theoretically feasible if injected exactly within a valid relative epoch offset.
+   - *Target Mitigation for Production:* In series automotive applications, implement AUTOSAR Freshness Value Management (FVM) with 64-bit multi-tiered counters (Trip Counter + Message Counter + Sync frames).
+
+2. **In-Memory Freshness State on Power Cycle:**
+   - *Simplification:* Receiver initializes `last_freshness = None` in volatile RAM on startup.
+   - *Residual Risk:* Replayed frame sent immediately after ECU power-on could be accepted as the first synchronization frame.
+   - *Target Mitigation for Production:* Persist counter state in Non-Volatile Memory (NVM/EEPROM) or mandate cryptographic challenge-response sync on boot.
+
+3. **Domain Isolation vs. Physical Bus Starvation (Scope of CSR-08):**
+   - *Containment Scope:* Central Gateway firewall drops ID `0x000` at the bridge boundary, isolating `vcan1` (Powertrain) from floods launched on `vcan0` (Body).
+   - *Residual Risk on Local Bus:* The originating bus segment (`vcan0`) remains starved due to dominant-bit arbitration at the CAN physical layer. Physical bus guardians or smart transceivers are required to protect the local segment.

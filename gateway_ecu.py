@@ -8,11 +8,14 @@ Bridges two segregated vehicular network domains:
 Security Firewall & Routing Policies:
     1. Forwarding Whitelist:
        - Powertrain (vcan1) -> Body (vcan0): ID 0x100 (VEHICLE_STATUS), ID 0x708 (UDS Response)
-       - Body (vcan0) -> Powertrain (vcan1): ID 0x700 (UDS Request - rate-limited & filtered)
+       - Body (vcan0) -> Powertrain (vcan1): ID 0x700 (UDS Request - token-bucket rate-limited)
     2. Deep Packet Inspection & Security Filtering:
-       - Drops ID 0x000 (Priority Starvation / Bus Flood)
-       - Validates SecOC MAC before forwarding VEHICLE_STATUS across domains
-       - Drops non-whitelisted cross-domain injection attempts
+       - Drops ID 0x000 (Priority Starvation / Bus Flood) across domain boundaries.
+         (Note: Gateway containment isolates the destination domain; local arbitration
+          starvation on the originating physical segment requires transceiver/IDS response).
+       - Validates SecOC MAC before forwarding VEHICLE_STATUS across domains.
+       - Enforces token-bucket rate limiting (10 req/s, burst 5) on UDS requests.
+       - Drops non-whitelisted cross-domain injection attempts in both directions.
 
 Usage:
     python gateway_ecu.py
@@ -35,7 +38,9 @@ class GatewayECU:
         self,
         bus_body: can.BusABC,
         bus_pt: can.BusABC,
-        enforce_secoc: bool = True
+        enforce_secoc: bool = True,
+        uds_rate_limit_hz: float = 10.0,
+        uds_burst_capacity: float = 5.0
     ):
         self.bus_body = bus_body
         self.bus_pt = bus_pt
@@ -43,6 +48,29 @@ class GatewayECU:
         self.last_freshness = None
         self.routed_count = 0
         self.blocked_count = 0
+
+        # Token-bucket rate limiter for UDS requests (Domain 0 -> Domain 1)
+        self.uds_rate_limit_hz = uds_rate_limit_hz
+        self.uds_burst_capacity = uds_burst_capacity
+        self.uds_tokens = uds_burst_capacity
+        self.uds_last_refill = time.time()
+
+    def _check_uds_rate_limit(self) -> bool:
+        """
+        Token-bucket rate limiter to throttle UDS requests across the gateway.
+        Returns True if the request is permitted, False if rate limited.
+        """
+        now = time.time()
+        elapsed = now - self.uds_last_refill
+        self.uds_last_refill = now
+
+        # Refill tokens according to fill rate up to burst capacity
+        self.uds_tokens = min(self.uds_burst_capacity, self.uds_tokens + elapsed * self.uds_rate_limit_hz)
+
+        if self.uds_tokens >= 1.0:
+            self.uds_tokens -= 1.0
+            return True
+        return False
 
     def route_frame(self, msg: can.Message, source_domain: str):
         arb_id = msg.arbitration_id
@@ -56,6 +84,12 @@ class GatewayECU:
         # ── Domain 0 (Body / OBD) -> Domain 1 (Powertrain) ──────────
         if source_domain == "BODY":
             if arb_id == UDS_REQUEST_ID:
+                # Rate limit diagnostic requests traversing into the powertrain
+                if not self._check_uds_rate_limit():
+                    self.blocked_count += 1
+                    print(f"🚫 [GATEWAY FIREWALL] Rate limit exceeded for UDS Request {hex(arb_id)}: BODY -> POWERTRAIN")
+                    return
+
                 # Forward authorized diagnostic request to powertrain
                 fwd = can.Message(
                     arbitration_id=arb_id,
@@ -104,6 +138,11 @@ class GatewayECU:
                 self.bus_body.send(fwd)
                 self.routed_count += 1
                 print(f"🔀 [GATEWAY] Routed Diagnostic Response {hex(arb_id)}: POWERTRAIN -> BODY")
+
+            else:
+                # Block arbitrary injection from powertrain bus to body bus
+                self.blocked_count += 1
+                print(f"🚫 [GATEWAY FIREWALL] Blocked unauthorized injection {hex(arb_id)}: POWERTRAIN -> BODY")
 
 
 def run(
