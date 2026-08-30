@@ -10,13 +10,13 @@
 - [x] 6. Add `requirements.txt`
 - [x] 7. Add `setup_vcan.sh`
 
-## Tier 2 — Detect
+## Tier 2 — Detect ✅
 
-- [ ] 8. Build `skew_detector.py` (live clock-skew anomaly detection)
-- [ ] 9. Add frequency-based IDS rule (messages/sec per ID)
-- [ ] 10. Add signal plausibility checks to dashboard
-- [ ] 11. Add message-timeout watchdog to dashboard
-- [ ] 12. Fix clock-skew math to match Cho & Shin formulation
+- [x] 8. Build `skew_detector.py` (live clock-skew anomaly detection)
+- [x] 9. Add frequency-based IDS rule (messages/sec per ID)
+- [x] 10. Add signal plausibility checks to dashboard
+- [x] 11. Add message-timeout watchdog to dashboard
+- [x] 12. Fix clock-skew math to match Cho & Shin formulation
 
 ## Tier 3 — Defend
 
