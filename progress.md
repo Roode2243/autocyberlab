@@ -18,13 +18,14 @@
 - [x] 11. Add message-timeout watchdog to dashboard
 - [x] 12. Fix clock-skew math to match Cho & Shin formulation
 
-## Tier 3 — Defend
+## Tier 3 — Defend ✅
 
-- [ ] 13. Implement SecOC (HMAC + freshness counter) in engine ECU
-- [ ] 14. Implement SecOC verification in dashboard ECU
-- [ ] 15. Update attackers to show they now fail against SecOC
-- [ ] 16. Add ISO-TP support for UDS (`can-isotp`)
-- [ ] 17. Add SecurityAccess (SID 0x27) with seed-key
+- [x] 13. Implement SecOC (HMAC + freshness counter) in engine ECU
+- [x] 14. Implement SecOC verification in dashboard ECU
+- [x] 15. Update attackers to show they now fail against SecOC
+- [x] 16. Add ISO-TP support for UDS (`can-isotp`)
+- [x] 17. Add SecurityAccess (SID 0x27) with seed-key
+
 
 ## Tier 4 — Expand
 
