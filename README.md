@@ -1,188 +1,133 @@
 # autocyberlab
 
-A virtual automotive cybersecurity lab built on Linux `vcan0` (SocketCAN).
-Simulates a minimal in-vehicle CAN network with legitimate ECUs, multiple attack scripts, traffic logging, and a clock-skew-based intrusion-detection baseline — all tied together by a TARA (Threat Analysis and Risk Assessment) document.
-
-> **Target audience for this README:** the next AI (or human) picking up this project. Everything you need to understand the codebase is below.
+An automotive cybersecurity simulation environment built on Linux SocketCAN (`vcan0` and `vcan1`).
+Implements an end-to-end vehicular network with legitimate ECUs, AUTOSAR SecOC cryptographic authentication, an ISO 14229/ISO 15765-2 UDS diagnostic stack, a real-time clock-skew and frequency IDS, multi-domain gateway firewall, stealth attackers, and an ISO/SAE 21434 compliant Threat Analysis and Risk Assessment (TARA).
 
 ---
 
-## Architecture at a glance
+## 1. Network & System Architecture
 
 ```
-┌──────────────┐         ┌──────────────┐
-│  engine_ecu  │ ──0x100──▶ dashboard_ecu│
-│  (sender)    │         │  (receiver)   │
-└──────────────┘         └──────────────┘
-       │       vcan0 bus        │
-       ├────────────────────────┤
-       │                        │
- ┌─────┴──────┐          ┌──────┴──────┐
- │  attacker  │          │   logger    │
- │  dos_atk   │          │ skew_base   │
- │  replay_atk│          └─────────────┘
- └────────────┘
-
- Separate UDS pair:
- ┌──────────┐  0x700/0x708  ┌──────────┐
- │ uds_tester│ ◄──────────▶ │ uds_ecu  │
- └──────────┘               └──────────┘
+ ┌────────────────────────────────────────────────────────┐
+ │        Domain 0: Body / OBD-II Diagnostic Bus          │
+ │                       (vcan0)                          │
+ └─────────────┬───────────────────────────┬──────────────┘
+               │                           │
+       ┌───────┴──────┐            ┌───────┴─────────────┐
+       │  UDS Server  │            │ Central Gateway ECU │
+       │ (0x700/0x708)│            │  & Security Filter  │
+       └──────────────┘            └───────┬─────────────┘
+                                           │
+ ┌─────────────────────────────────────────┴──────────────┐
+ │         Domain 1: Powertrain & Safety Bus              │
+ │                       (vcan1)                          │
+ └─────────────┬───────────────────────────┬──────────────┘
+               │                           │
+       ┌───────┴──────┐            ┌───────┴─────────────┐
+       │  Engine ECU  │───0x100───▶│    Dashboard ECU    │
+       │ (SecOC Auth) │            │ (SecOC Verify + IDS)│
+       └──────────────┘            └─────────────────────┘
 ```
-
-Everything runs on a single `vcan0` virtual CAN interface. No real hardware required.
 
 ---
 
-## File-by-file breakdown
+## 2. File & Component Catalog
 
-| File | Role | Key details |
+| File | Component Role | Key Technical Features |
 |---|---|---|
-| [`engine_ecu.py`](engine_ecu.py) | **Legitimate sender**. Broadcasts `VEHICLE_STATUS` (ID `0x100`) every 1 s. | Speed ramps 0→255 in steps of 5. RPM derived as `3000 + speed*10`. Data layout: `[speed, rpm_lo, rpm_hi, 0,0,0,0,0]`. |
-| [`dashboard_ecu.py`](dashboard_ecu.py) | **Legitimate receiver**. Decodes `0x100` frames using the DBC file. | Depends on `cantools`. Filters on `VEHICLE_STATUS` frame ID only. |
-| [`attacker_ecu.py`](attacker_ecu.py) | **Spoofing attack (TS-01)**. Injects forged `0x100` frames at 10 Hz. | Hardcoded `speed=250`, `rpm=8000`. Demonstrates lack of authentication on CAN. |
-| [`dos_attacker.py`](dos_attacker.py) | **DoS / bus-flood attack**. Sends zeroed `0x100` frames at 10 Hz. | Simplest attack — overwhelms the bus with junk on the same arb-ID. |
-| [`replay_attacker.py`](replay_attacker.py) | **Replay attack (TS-02)**. Captures one legitimate `0x100` frame, then retransmits it in a loop at 10 Hz. | Demonstrates lack of freshness / anti-replay protection. |
-| [`logger.py`](logger.py) | **Traffic capture**. Records all CAN frames to CSV for a configurable duration. | Output: `logs/capture.csv` with columns `timestamp, arbitration_id, dlc, data`. Importable via `run()` or CLI `--channel/--bustype/--duration/--output`. |
-| [`skew_baseline.py`](skew_baseline.py) | **Clock-skew IDS baseline**. Fits a linear model to inter-arrival times per arb-ID from a capture CSV. | Outputs `logs/baseline.json`. Each entry: `{sample_count, fitted_period_s, jitter_std_s, nominal_period_s?, skew_ppm?}`. Nominal period for `0x100` is hardcoded to 0.1 s. Uses ordinary least-squares on sequence-index vs. time. |
-| [`uds_ecu.py`](uds_ecu.py) | **UDS server**. Listens on `0x700`, responds on `0x708`. | Implements `ReadDataByIdentifier` (SID `0x22`) for DID `0xF190` (VIN). Returns first 5 chars of VIN in a single-frame response. |
-| [`uds_tester.py`](uds_tester.py) | **UDS client**. Sends a `ReadDID 0xF190` request and prints the response. | One-shot script; exits after first `0x708` reply. |
-| [`dbc/vehicle.dbc`](dbc/vehicle.dbc) | **CAN database**. Defines the `VEHICLE_STATUS` message (ID 256 = `0x100`). | Signals: `Speed` (bits 0–7, unsigned, km/h), `EngineRPM` (bits 8–23, unsigned, rpm). Nodes: `ENGINE_ECU`, `DASHBOARD_ECU`. |
-| [`tara.md`](tara.md) | **Threat Analysis and Risk Assessment**. Documents assets, threat scenarios, vulnerabilities, and cybersecurity goals. | TS-01: spoofing. TS-02: replay. Vulns: no auth, no freshness, ID-only trust. Goals: CG-01/02 authenticity, CG-03 anti-replay. |
-| `logs/` | Output directory for `logger.py` and `skew_baseline.py`. | Currently empty. Created by capture/baseline scripts. |
+| [`config.py`](config.py) | **Central Configuration** | Centralizes bus parameters, arb IDs, SecOC 128-bit key, UDS parameters, and DBC paths. |
+| [`secoc.py`](secoc.py) | **AUTOSAR SecOC Module** | HMAC-SHA256 with 32-bit truncation + 8-bit monotonic freshness counter validation. |
+| [`engine_ecu.py`](engine_ecu.py) | **Powertrain Sender** | Broadcasts `VEHICLE_STATUS` (ID `0x100`) every 100 ms with SecOC MAC and freshness. |
+| [`dashboard_ecu.py`](dashboard_ecu.py) | **Instrument Cluster** | Verifies SecOC authenticity, detects replay, enforces plausibility bounds, and monitors silence watchdog. |
+| [`gateway_ecu.py`](gateway_ecu.py) | **Domain Gateway & Firewall** | Bridges `vcan0` and `vcan1`, filters cross-domain injections, blocks ID 0x000 starvation. |
+| [`uds_ecu.py`](uds_ecu.py) | **UDS Diagnostic Server** | ISO 14229 + ISO-TP (ISO 15765-2), full 17-char VIN (0xF190), SecurityAccess (0x27 Seed-Key), and standard NRCs. |
+| [`uds_tester.py`](uds_tester.py) | **UDS Diagnostic Client** | Reads multi-frame VIN, solves SecurityAccess challenge-response, and writes protected calibration. |
+| [`skew_baseline.py`](skew_baseline.py) | **Clock-Skew Fingerprinter** | Cho & Shin (2016) accumulated clock offset regression + frequency statistics. |
+| [`skew_detector.py`](skew_detector.py) | **Real-Time CAN IDS** | Detects clock-skew deviations, transmission rate bursts (frequency), and abnormal jitter in sliding windows. |
+| [`terminal_dashboard.py`](terminal_dashboard.py) | **Live Visual Monitor** | Rich terminal dashboard displaying gauges, real-time IDS alert feed, and gateway metrics. |
+| [`attacker_ecu.py`](attacker_ecu.py) | **CAN Spoofing Attacker** | Injects forged speed/RPM to demonstrate SecOC MAC rejection. |
+| [`replay_attacker.py`](replay_attacker.py) | **Replay Attacker** | Captures legitimate frames and replays them to demonstrate freshness counter defense. |
+| [`dos_attacker.py`](dos_attacker.py) | **Bus Flood Attacker** | High-frequency message burst to test IDS frequency alarms. |
+| [`stealth_attacker.py`](stealth_attacker.py) | **Advanced Stealth Attacks** | Gradual ramp (creep attack), shadow injection, and priority starvation (ID 0x000). |
+| [`uds_attacker.py`](uds_attacker.py) | **Diagnostic Exploitation** | ECU HardReset DoS, session hijacking, seed entropy brute-forcing, and service discovery fuzzing. |
+| [`test_e2e.py`](test_e2e.py) | **Automated Test Suite** | 9-tier comprehensive unit and integration test runner. |
+| [`tara.md`](tara.md) | **ISO 21434 TARA** | Asset catalog, SFOP damage ratings, attack potential ratings, risk matrix, goals, and traceability. |
 
 ---
 
-## CAN message layout
+## 3. Quick Start & Prerequisites
 
-### `VEHICLE_STATUS` — ID `0x100` (256), 8 bytes
-
-| Byte | Bits | Signal | Unit | Range |
-|------|------|--------|------|-------|
-| 0 | 0–7 | Speed | km/h | 0–255 |
-| 1–2 | 8–23 | EngineRPM (little-endian) | rpm | 0–65535 |
-| 3–7 | — | Unused (zero-padded) | — | — |
-
-### UDS request/response — IDs `0x700` / `0x708`
-
-- **Request** (`0x700`): `[0x22, DID_hi, DID_lo]` — `ReadDataByIdentifier`
-- **Response** (`0x708`): `[0x62, DID_hi, DID_lo, data...]` — positive response, single-frame only
-
----
-
-## Prerequisites
-
+### Setup Virtual CAN Interfaces
 ```bash
-# Linux with SocketCAN support (any modern kernel)
-sudo modprobe vcan
-sudo ip link add dev vcan0 type vcan
-sudo ip link set up vcan0
+sudo ./setup_vcan.sh
+```
 
-# Python deps
-pip install python-can cantools
+### Install Dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### Run Automated End-to-End Verification
+```bash
+python test_e2e.py
 ```
 
 ---
 
-## How to run each scenario
+## 4. Running the Scenarios
 
-All commands assume `vcan0` is up.
-
-### 1. Normal operation
-
+### Scenario A: Secure Powertrain Telemetry (AUTOSAR SecOC)
 ```bash
-# Terminal 1 — engine broadcasts speed/RPM
+# Terminal 1: Start Engine ECU (Transmits signed telemetry at 100ms)
 python engine_ecu.py
 
-# Terminal 2 — dashboard displays decoded values
+# Terminal 2: Start Dashboard ECU (Verifies SecOC and renders speed/RPM)
 python dashboard_ecu.py
-```
 
-### 2. Spoofing attack (TS-01)
-
-```bash
-# Start engine + dashboard as above, then in Terminal 3:
+# Terminal 3: Try Spoofing Attack (Dashboard will drop forged frames)
 python attacker_ecu.py
-# Dashboard will show Speed=250 RPM=8000 (the forged values)
-```
 
-### 3. DoS / bus flood
-
-```bash
-python dos_attacker.py
-# Dashboard will show Speed=0 RPM=0 (zeroed frames overwhelm the bus)
-```
-
-### 4. Replay attack (TS-02)
-
-```bash
-# Start engine_ecu first so there's traffic to capture, then:
+# Terminal 4: Try Replay Attack (Dashboard will drop replayed stale frames)
 python replay_attacker.py
-# Captures one real frame, then replays it at 10 Hz
 ```
 
-### 5. UDS diagnostics
-
+### Scenario B: Real-Time Intrusion Detection System (IDS)
 ```bash
-# Terminal 1
+# Terminal 1: Run traffic capture on normal traffic
+python logger.py --duration 15
+
+# Terminal 2: Build clock-skew baseline
+python skew_baseline.py
+
+# Terminal 3: Run live IDS detector
+python skew_detector.py
+```
+
+### Scenario C: Diagnostics over CAN (ISO-TP & UDS SecurityAccess)
+```bash
+# Terminal 1: Start UDS Diagnostic Server
 python uds_ecu.py
 
-# Terminal 2
-python uds_tester.py
-# Sends ReadDID 0xF190 (VIN), prints the response
+# Terminal 2: Run Diagnostic Client (Reads full 17-char VIN, unlocks SecurityAccess)
+python uds_tester.py --action all
+
+# Terminal 3: Run Diagnostic Attacker
+python uds_attacker.py --attack bruteforce-key
 ```
 
-### 6. Traffic logging + clock-skew baseline
-
+### Scenario D: Live Terminal Dashboard Monitor
 ```bash
-# Capture 30 s of traffic (engine_ecu should be running)
-python logger.py --duration 30
-
-# Build the skew baseline from the capture
-python skew_baseline.py
-# Outputs logs/baseline.json
+# Start the visual operations center
+python terminal_dashboard.py
 ```
 
 ---
 
-## Current state & what's already done
+## 5. Defense-in-Depth Summary
 
-- ✅ Virtual CAN bus setup (`vcan0`, SocketCAN)
-- ✅ Legitimate ECU pair (engine → dashboard) with DBC-based decode
-- ✅ Three attack scripts: spoofing, DoS, replay
-- ✅ CAN traffic logger to CSV
-- ✅ Clock-skew baseline builder (linear fit per arb-ID)
-- ✅ Minimal UDS server/client (ReadDID for VIN)
-- ✅ TARA document covering TS-01, TS-02, and cybersecurity goals
-
-## What's not done yet / obvious next steps
-
-- 🔲 **Real-time IDS**: Use the skew baseline to detect anomalies during live traffic (compare live-fitted period/jitter against the baseline thresholds)
-- 🔲 **HMAC / SecOC**: Add message authentication to `engine_ecu` and verify in `dashboard_ecu` to satisfy CG-01 / CG-02
-- 🔲 **Freshness counter / timestamp**: Anti-replay mechanism to satisfy CG-03
-- 🔲 **Negative UDS responses**: The UDS ECU silently drops unsupported SIDs/DIDs — should send NRC (Negative Response Code) frames
-- 🔲 **Multi-frame UDS (ISO-TP)**: Full VIN is 17 chars, current implementation only sends 5 in a single frame
-- 🔲 **Automated test harness**: Script that spins up vcan, launches ECUs, runs attacks, captures logs, and validates detection — all in one go
-- 🔲 **Visualization / dashboard UI**: Live plotting of speed/RPM and IDS alerts
-- 🔲 **More TARA scenarios**: fuzzing, gateway bypass, diagnostic session hijacking
-
----
-
-## Dependencies
-
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `python-can` | any recent | CAN bus interface (`can.interface.Bus`) |
-| `cantools` | any recent | DBC parsing and signal decoding |
-
-Standard library only: `argparse`, `csv`, `time`, `json`, `statistics`.
-
----
-
-## Conventions & patterns for future work
-
-- **All scripts connect to `vcan0` via `socketcan`** — change the channel/interface args if porting to real hardware or another OS.
-- **Arb-ID `0x100`** is the only data-plane message so far. The DBC file is the single source of truth for signal layout.
-- **`0x700` / `0x708`** are the UDS request/response pair (standard offset convention: response = request + 8).
-- **`logger.py`** is importable (`from logger import run`) for scripted capture in tests.
-- **`skew_baseline.py`** functions (`load_capture`, `fit_skew`, `build_baseline`) are modular and importable.
-- **No `requirements.txt` or `pyproject.toml` yet** — add one when the dependency list grows.
+1. **Cryptographic Integrity:** AUTOSAR SecOC (HMAC-SHA256 32-bit truncation).
+2. **Anti-Replay Protection:** 8-bit monotonic freshness counter with forward window check.
+3. **Plausibility & Safety Filter:** Signal range checks, rate-of-change limits, and watchdog timeout.
+4. **Intrusion Detection:** Cho & Shin physical clock-skew fingerprinting + frequency burst detection.
+5. **Diagnostic Authorization:** UDS SecurityAccess (SID 0x27) seed-key challenge-response.
+6. **Network Domain Isolation:** Central Gateway ECU firewall with cross-bus whitelist routing.

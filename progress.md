@@ -27,11 +27,12 @@
 - [x] 17. Add SecurityAccess (SID 0x27) with seed-key
 
 
-## Tier 4 — Expand
+## Tier 4 — Expand ✅
 
-- [ ] 18. Add smarter attacker variants (gradual ramp, shadow injection)
-- [ ] 19. Add `uds_attacker.py` (session hijack, brute-force seed-key)
-- [ ] 20. Expand TARA with damage scenarios, risk matrix, requirements
-- [ ] 21. Automated end-to-end test script
-- [ ] 22. Multi-bus + gateway topology
-- [ ] 23. Live terminal dashboard (`rich` library)
+- [x] 18. Add smarter attacker variants (gradual ramp, shadow injection, starvation) in `stealth_attacker.py`
+- [x] 19. Add `uds_attacker.py` (session hijack, brute-force seed-key, reset DoS, discovery fuzzing)
+- [x] 20. Expand TARA with damage scenarios, risk matrix, requirements per ISO/SAE 21434:2021 in `tara.md`
+- [x] 21. Automated end-to-end test script `test_e2e.py`
+- [x] 22. Multi-bus + gateway topology in `gateway_ecu.py` and `setup_vcan.sh`
+- [x] 23. Live terminal dashboard using `rich` library in `terminal_dashboard.py`
+

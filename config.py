@@ -5,9 +5,12 @@ All scripts import bus parameters, arbitration IDs, and timing
 constants from here so that a single change propagates everywhere.
 """
 
-# ── CAN Bus ──────────────────────────────────────────────────────────
-CHANNEL = 'vcan0'
+# ── CAN Buses (Multi-Domain Network Topology) ───────────────────────
+CHANNEL = 'vcan0'                      # Default / Body / Infotainment / OBD Bus
+CHANNEL_BODY = 'vcan0'                 # Public / Diagnostic / Infotainment domain
+CHANNEL_POWERTRAIN = 'vcan1'           # Protected Powertrain & Chassis domain
 INTERFACE = 'socketcan'
+
 
 # ── VEHICLE_STATUS message (ID 0x100) ───────────────────────────────
 VEHICLE_STATUS_ID = 0x100
